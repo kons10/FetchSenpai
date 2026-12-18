@@ -38,29 +38,29 @@ export default {
           tools: [
             {
               name: "fetch_url",
-              description: "指定したURLのWebページやテキストを取得します。",
+              description: "Fetches the webpage or text from the specified URL.",
               inputSchema: {
                 type: "object",
                 properties: {
-                  url: { type: "string", description: "取得対象のURL" },
-                  max_length: { type: "number", description: "最大文字数（既定: 30000）" },
-                  start_index: { type: "number", description: "開始位置（既定: 0）" },
+                  url: { type: "string", description: "Target URL" },
+                  max_length: { type: "number", description: "Max length（default: 30000）" },
+                  start_index: { type: "number", description: "Start index（default: 0）" },
                 },
                 required: ["url"],
               },
             },
             {
               name: "fetch_github_file",
-              description: "GitHubリポジトリ内のファイル（README.mdやllms.txt等）を取得します。",
+              description: "Retrieve files (such as README.md, llms.txt, etc.) from a GitHub repository.",
               inputSchema: {
                 type: "object",
                 properties: {
-                  owner: { type: "string", description: "ユーザー名・組織名" },
-                  repo: { type: "string", description: "リポジトリ名" },
-                  path: { type: "string", description: "ファイルパス" },
-                  branch: { type: "string", description: "ブランチ名（省略時はmain）" },
-                  max_length: { type: "number", description: "最大文字数（既定: 30000）" },
-                  start_index: { type: "number", description: "開始位置（既定: 0）" },
+                  owner: { type: "string", description: "user or orgs" },
+                  repo: { type: "string", description: "Repository" },
+                  path: { type: "string", description: "File path" },
+                  branch: { type: "string", description: "Brunch name（When omitted, use main）" },
+                  max_length: { type: "number", description: "Max length（default: 30000）" },
+                  start_index: { type: "number", description: "start index（default: 0）" },
                 },
                 required: ["owner", "repo", "path"],
               },
@@ -80,10 +80,12 @@ export default {
         targetUrl = args.url;
       } else if (params?.name === "fetch_github_file") {
         const cleanPath = String(args.path ?? "").replace(/^\/+/, "");
-        targetUrl = `https://githubusercontent.com{args.owner}/${args.repo}/${args.branch || "main"}/${cleanPath}`;
+        const branch = args.branch || "main";
+        targetUrl = "https://raw.githubusercontent.com/" + args.owner + "/" + args.repo + "/" + branch + "/" + cleanPath;
       } else {
         return reply({ error: { code: -32601, message: "Unknown tool" } });
       }
+
 
       try {
         const res = await fetch(targetUrl, {
