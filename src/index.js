@@ -27,7 +27,7 @@ export default {
         result: {
           protocolVersion: "2024-11-05",
           capabilities: { tools: {} },
-          serverInfo: { name: "cf-fetch-mcp", version: "1.1.0" },
+          serverInfo: { name: "cf-fetch-mcp", version: "1.3.0" },
         },
       });
     }
@@ -43,8 +43,8 @@ export default {
                 type: "object",
                 properties: {
                   url: { type: "string", description: "Target URL" },
-                  max_length: { type: "number", description: "Max length（default: 30000）" },
-                  start_index: { type: "number", description: "Start index（default: 0）" },
+                  max_length: { type: "number", description: "Max length (default: 30000)" },
+                  start_index: { type: "number", description: "Start index (default: 0)" },
                 },
                 required: ["url"],
               },
@@ -55,34 +55,53 @@ export default {
               inputSchema: {
                 type: "object",
                 properties: {
-                  owner: { type: "string", description: "user or orgs" },
-                  repo: { type: "string", description: "Repository" },
+                  owner: { type: "string", description: "User or organization name" },
+                  repo: { type: "string", description: "Repository name" },
                   path: { type: "string", description: "File path" },
-                  branch: { type: "string", description: "Branch name（When omitted, use main）" },
-                  max_length: { type: "number", description: "Max length（default: 30000）" },
-                  start_index: { type: "number", description: "start index（default: 0）" },
+                  branch: { type: "string", description: "Branch name (defaults to 'main' if omitted)" },
+                  max_length: { type: "number", description: "Max length (default: 30000)" },
+                  start_index: { type: "number", description: "Start index (default: 0)" },
                 },
                 required: ["owner", "repo", "path"],
               },
             },
             {
               name: "search_yahoo_realtime",
-              description: "Yahoo!リアルタイム検索APIを使ってX（旧Twitter）の投稿や画像・動画を検索する。",
+              description: "Search X (formerly Twitter) posts, images, and videos using Yahoo! Realtime Search API.",
               inputSchema: {
                 type: "object",
                 properties: {
-                  query: { type: "string", description: "検索キーワード（OR, -除外, ID:user, #tag, URL:domain 等が使用可能）" },
-                  popular: { type: "boolean", description: "人気順にする場合は true（省略時は新着順）" },
-                  results: { type: "number", description: "取得件数（1〜40、既定値: 20）" },
-                  mtype: { type: "string", enum: ["image", "video"], description: "メディア絞り込み（image または video）" },
-                  start: { type: "number", description: "取得開始位置（1始まり、上限10000）" },
-                  oldest_tweet_id: { type: "string", description: "続きを取得するためのカーソル用ツイートID" },
-                  since: { type: "number", description: "このUnixタイムスタンプ（秒）以降のみ" },
-                  until: { type: "number", description: "このUnixタイムスタンプ（秒）以前のみ" },
-                  max_length: { type: "number", description: "Max length（default: 30000）" },
-                  start_index: { type: "number", description: "Start index（default: 0）" },
+                  query: { type: "string", description: "Search keywords (Supports OR, -exclude, ID:user, #tag, URL:domain, etc.)" },
+                  popular: { type: "boolean", description: "Set to true to sort by popularity (default is chronological)" },
+                  results: { type: "number", description: "Number of results to fetch (1-40, default: 20)" },
+                  mtype: { type: "string", enum: ["image", "video"], description: "Filter by media type ('image' or 'video')" },
+                  start: { type: "number", description: "Starting position for results (1-based index, max 10000)" },
+                  oldest_tweet_id: { type: "string", description: "Cursor tweet ID for fetching older results" },
+                  since: { type: "number", description: "Only fetch posts after this Unix timestamp (seconds)" },
+                  until: { type: "number", description: "Only fetch posts before this Unix timestamp (seconds)" },
+                  max_length: { type: "number", description: "Max length (default: 30000)" },
+                  start_index: { type: "number", description: "Start index (default: 0)" },
                 },
                 required: ["query"],
+              },
+            },
+            {
+              name: "track_japanpost",
+              description: "Retrieve delivery status by specifying a Japan Post tracking number. Only 'ja' and 'en' are supported for the locale.",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  tracking_number: { 
+                    type: "string", 
+                    description: "Tracking number (e.g., LZ509998335TW)" 
+                  },
+                  locale: { 
+                    type: "string", 
+                    enum: ["ja", "en"], 
+                    description: "Response language ('ja' or 'en'). Default is 'ja'." 
+                  },
+                },
+                required: ["tracking_number"],
               },
             },
           ],
@@ -95,6 +114,71 @@ export default {
       const maxLen = args.max_length ?? 30000;
       const start = args.start_index ?? 0;
 
+      // --- Japan Post Tracking Tool Processing ---
+      if (params?.name === "track_japanpost") {
+        const trackingNumber = String(args.tracking_number ?? "").trim();
+        let locale = String(args.locale ?? "ja").toLowerCase();
+        
+        // Validate locale (reject anything other than ja/en)
+        if (locale !== "ja" && locale !== "en") {
+          return reply({
+            error: { code: -32602, message: "Invalid locale. Only 'ja' and 'en' are supported." }
+          });
+        }
+
+        if (!trackingNumber) {
+          return reply({
+            error: { code: -32602, message: "tracking_number is required." }
+          });
+        }
+
+        try {
+          const apiUrl = `https://trackings.post.japanpost.jp/services/srv/search/direct?locale=${locale}&reqCodeNo1=${encodeURIComponent(trackingNumber)}`;
+          
+          const res = await fetch(apiUrl, {
+            headers: {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+              "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+              "Accept-Language": "ja,en-US;q=0.7,en;q=0.3",
+              "Referer": "https://trackings.post.japanpost.jp/",
+            },
+          });
+
+          if (!res.ok) {
+            return reply({
+              result: { content: [{ type: "text", text: `Japan Post Error: HTTP ${res.status}` }], isError: true },
+            });
+          }
+
+          const html = await res.text();
+          
+          // Extract all <table> tags (use [\s\S]*? to handle newlines and nesting)
+          const tables = html.match(/<table[\s\S]*?<\/table>/gi) || [];
+          
+          if (tables.length === 0) {
+             return reply({
+                result: { content: [{ type: "text", text: "Table data not found. The page structure may have changed or access may have been blocked." }], isError: true },
+             });
+          }
+
+          // Combine extracted tables
+          const output = tables.join("\n\n--- NEXT TABLE ---\n\n");
+          
+          const sliced = output.slice(start, start + maxLen);
+          const info = output.length > start + maxLen 
+            ? `\n\n--- [Omitted: Characters ${start} to ${start + sliced.length} out of ${output.length} total] ---` 
+            : "";
+            
+          return reply({ result: { content: [{ type: "text", text: sliced + info }] } });
+
+        } catch (e) {
+          return reply({
+            result: { content: [{ type: "text", text: `Tracking Error: ${e.message}` }], isError: true },
+          });
+        }
+      }
+
+      // --- Yahoo! Realtime Search Processing ---
       if (params?.name === "search_yahoo_realtime") {
         const searchParams = new URLSearchParams({
           p: String(args.query ?? ""),
@@ -122,7 +206,6 @@ export default {
               result: { content: [{ type: "text", text: `HTTP ${res.status}: ${fullText.slice(0, 500)}` }], isError: true },
             });
           }
-
           let output = fullText;
           try {
             const data = JSON.parse(fullText);
@@ -143,13 +226,12 @@ export default {
             }));
             output = JSON.stringify({ count: entries.length, entries }, null, 2);
           } catch {
-            // JSON解析失敗時は生テキストを返す
+            // Fallback to raw text if JSON parsing fails
           }
-
           const sliced = output.slice(start, start + maxLen);
           const info =
             output.length > start + maxLen
-              ? `\n\n--- [省略: 全 ${output.length} 文字中 ${start}〜${start + sliced.length} 文字目] ---`
+              ? `\n\n--- [Omitted: Characters ${start} to ${start + sliced.length} out of ${output.length} total] ---`
               : "";
           return reply({ result: { content: [{ type: "text", text: sliced + info }] } });
         } catch (e) {
@@ -159,8 +241,8 @@ export default {
         }
       }
 
+      // --- General URL/GitHub File Fetching Processing ---
       let targetUrl = "";
-
       if (params?.name === "fetch_url") {
         targetUrl = args.url;
       } else if (params?.name === "fetch_github_file") {
@@ -184,7 +266,7 @@ export default {
         const sliced = fullText.slice(start, start + maxLen);
         const info =
           fullText.length > start + maxLen
-            ? `\n\n--- [省略: 全 ${fullText.length} 文字中 ${start}〜${start + sliced.length} 文字目] ---`
+            ? `\n\n--- [Omitted: Characters ${start} to ${start + sliced.length} out of ${fullText.length} total] ---`
             : "";
         return reply({ result: { content: [{ type: "text", text: sliced + info }] } });
       } catch (e) {
